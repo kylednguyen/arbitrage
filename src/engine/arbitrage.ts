@@ -11,6 +11,7 @@
  */
 
 import { decimalToImplied } from "./odds-math.js";
+import { normalizePlayer } from "./players.js";
 import type { Market, Price } from "../odds/provider.js";
 
 /** The best price found for one outcome (which book, what odds). */
@@ -23,8 +24,12 @@ export interface BestLeg {
   link?: string;
 }
 
-/** A detected, sized arbitrage opportunity. */
+/** A detected, sized opportunity — a locked arbitrage ("arb") or a +EV single bet ("ev"). */
 export interface ArbOpportunity {
+  /** "arb" = guaranteed profit across both legs; "ev" = positive expected value, single leg. */
+  kind?: "arb" | "ev";
+  /** For EV opportunities: the consensus fair win probability of the bet leg. */
+  fairProb?: number;
   eventId: string;
   sportKey: string;
   marketKey: string;
@@ -98,6 +103,7 @@ export function detectArb(
   const sized = sizeStakes(legs, opts.maxUnit);
 
   return {
+    kind: "arb",
     eventId: market.eventId,
     sportKey: market.sportKey,
     marketKey: market.marketKey,
@@ -162,8 +168,9 @@ export function arbKey(market: Market, legs: BestLeg[]): string {
     .map((l) => `${l.outcome}:${l.book}:${l.decimal.toFixed(3)}`)
     .sort()
     .join("|");
-  // player+line disambiguate props so two players in one game never collide.
-  const propPart = market.player ? `${market.player}:${market.line ?? ""}:` : "";
+  // Normalized player+line disambiguate props so two players in one game never collide,
+  // and so cross-book spelling variants dedup to the same key.
+  const propPart = market.player ? `${normalizePlayer(market.player)}:${market.line ?? ""}:` : "";
   return `${market.eventId}:${market.marketKey}:${propPart}${legPart}`;
 }
 

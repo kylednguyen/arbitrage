@@ -19,6 +19,8 @@ function baseConfig(overrides: Partial<Config>, killFile: string): Config {
     books: ["draftkings", "fanduel"],
     marketMode: "featured",
     maxEvents: 0,
+    engineMode: "arb",
+    minEv: 0.02,
     minEdge: 0.01,
     maxUnit: 100,
     bankroll: 1000,

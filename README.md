@@ -99,9 +99,24 @@ change without notice.
 
 **Prop matching gotchas:** match on market + player (`description`) + line (`point`) +
 Over/Under. Different lines (25.5 vs 26.5) are a **middle**, not a locked arb. Books spell
-player names differently — **you must normalize names yourself**. Alternate lines
-(`player_points_alternate`) are separate markets (more credits). Caesars key is
-`williamhill_us` and needs a paid plan.
+player names differently — handled by the normalizer in `src/engine/players.ts`
+(`normalizePlayer` folds case/punctuation/diacritics/suffixes and "Last, First" ordering
+so variants group together). Alternate lines (`player_points_alternate`) are separate
+markets (more credits). Caesars key is `williamhill_us` and needs a paid plan.
+
+## Engine modes: arb vs +EV
+
+`ENGINE_MODE=arb` (default) finds **locked** two-book arbitrage (guaranteed profit).
+Pure prop arbs are rare. `ENGINE_MODE=ev` instead flags **+EV single bets**: it de-vigs
+each book's two-sided price into a fair probability, builds a consensus from the *other*
+books, and flags any price that beats it by `MIN_EV`. Far more opportunities, but profit
+is **expected, not guaranteed** — you need volume and discipline to realize it. EV
+opportunities reuse the same guardrails/executor/storage path (as single-leg bets).
+
+```bash
+MOCK_ODDS=1 ENGINE_MODE=ev EXECUTOR=link MAX_ITERS=1 npm start   # offline +EV demo
+MARKET_MODE=props ENGINE_MODE=ev npm start                        # live +EV props (dry-run)
+```
 
 ## Executors
 

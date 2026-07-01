@@ -10,6 +10,7 @@ import { TheOddsApiPropsProvider } from "./odds/theOddsApiProps.js";
 import { MockProvider } from "./odds/mockProvider.js";
 import type { OddsProvider } from "./odds/provider.js";
 import { detectArbs, sizeStakes, type ArbOpportunity } from "./engine/arbitrage.js";
+import { detectEV } from "./engine/ev.js";
 import { Store, type PlacementStatus } from "./store/db.js";
 import { Guardrails } from "./risk/guardrails.js";
 import { Notifier } from "./notify/alert.js";
@@ -51,11 +52,12 @@ async function main(): Promise<void> {
   const guardrails = new Guardrails(cfg, store);
   const executor = buildExecutor(cfg);
 
+  const edgeLabel =
+    cfg.engineMode === "ev" ? `minEv=${(cfg.minEv * 100).toFixed(1)}%` : `minEdge=${(cfg.minEdge * 100).toFixed(1)}%`;
   await notifier.info(
-    `▶ arbitrage started · mode=${cfg.marketMode} · executor=${executor.kind} · ` +
+    `▶ arbitrage started · engine=${cfg.engineMode} · market=${cfg.marketMode} · executor=${executor.kind} · ` +
       `sports=${cfg.sports.join(",")} · markets=${cfg.markets.join(",")} · ` +
-      `books=${cfg.books.join(",") || "all"} · minEdge=${(cfg.minEdge * 100).toFixed(1)}% · ` +
-      `maxUnit=$${cfg.maxUnit}`,
+      `books=${cfg.books.join(",") || "all"} · ${edgeLabel} · maxUnit=$${cfg.maxUnit}`,
   );
   if (executor.kind === "link") {
     await notifier.info(
@@ -116,15 +118,19 @@ async function runOnce(
 ): Promise<void> {
   const now = Date.now();
   const snapshot = await provider.fetchSnapshot();
-  const arbs = detectArbs(snapshot.markets, { minEdge: cfg.minEdge, maxUnit: cfg.maxUnit });
+  const opportunities =
+    cfg.engineMode === "ev"
+      ? detectEV(snapshot.markets, { minEv: cfg.minEv, maxUnit: cfg.maxUnit })
+      : detectArbs(snapshot.markets, { minEdge: cfg.minEdge, maxUnit: cfg.maxUnit });
 
   const quota = quotaOf(provider);
+  const label = cfg.engineMode === "ev" ? "ev" : "arbs";
   console.log(
-    `[${new Date(now).toISOString()}] markets=${snapshot.markets.length} arbs=${arbs.length}` +
+    `[${new Date(now).toISOString()}] markets=${snapshot.markets.length} ${label}=${opportunities.length}` +
       (quota ? ` quota=${quota}` : ""),
   );
 
-  for (const arb of arbs) {
+  for (const arb of opportunities) {
     await notifier.arbFound(arb);
 
     const decision = guardrails.evaluate(arb, now);
@@ -133,14 +139,16 @@ async function runOnce(
       continue;
     }
 
-    // Re-size to the capped stake before placing.
+    // Re-size to the capped stake before placing. EV opportunities keep expected-value
+    // semantics (profit = roi × stake, no guaranteed return); arbs use the locked figures.
     const sized = sizeStakes(arb.legs, decision.cappedStake);
+    const isEv = arb.kind === "ev";
     const capped: ArbOpportunity = {
       ...arb,
       legs: sized.legs,
       totalStake: sized.totalStake,
-      guaranteedReturn: sized.guaranteedReturn,
-      profit: sized.profit,
+      guaranteedReturn: isEv ? 0 : sized.guaranteedReturn,
+      profit: isEv ? round2(arb.roi * sized.totalStake) : sized.profit,
     };
 
     await placeArb(cfg, capped, store, notifier, executor, now);
@@ -237,8 +245,13 @@ async function placeArb(
     }
   }
 
+  const payouts = arb.legs
+    .map((l) => `if ${l.outcome} wins → ${l.book} returns $${l.payoutIfWin.toFixed(2)}`)
+    .join("; ");
   await notifier.info(
-    `✅ placed arb ${arb.matchup} — profit $${arb.profit.toFixed(2)} (${(arb.roi * 100).toFixed(2)}%)`,
+    `✅ placed BOTH legs · ${arb.matchup} — staked $${arb.totalStake.toFixed(2)} → ` +
+      `GUARANTEED $${arb.guaranteedReturn.toFixed(2)} = locked profit $${arb.profit.toFixed(2)} ` +
+      `(${(arb.roi * 100).toFixed(2)}%) regardless of result [${payouts}]`,
   );
 }
 
@@ -257,6 +270,10 @@ function buildExecutor(cfg: Config): Executor {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
 main().catch((err) => {

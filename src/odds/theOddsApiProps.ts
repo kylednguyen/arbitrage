@@ -16,6 +16,7 @@
  */
 import type { Market, OddsProvider, OddsSnapshot, Price } from "./provider.js";
 import { decimalToAmerican } from "../engine/odds-math.js";
+import { normalizePlayer } from "../engine/players.js";
 
 const BASE = "https://api.the-odds-api.com/v4";
 
@@ -126,19 +127,24 @@ export class TheOddsApiPropsProvider implements OddsProvider {
  * (marketKey, player, line). Exported for unit testing without any network.
  */
 export function eventToPropMarkets(ev: RawEventOdds, bookFilter: Set<string>): Market[] {
-  // group key → accumulating prices + outcome-name order
+  // group key → accumulating prices + outcome-name order. Grouping is keyed on the
+  // NORMALIZED player so cross-book spelling variants merge; a deterministic display
+  // name (lexicographically smallest raw form) keeps the arb key stable across polls.
   const groups = new Map<string, { prices: Price[]; names: string[]; marketKey: string; player: string; line: number | undefined }>();
 
   for (const bm of ev.bookmakers ?? []) {
     if (bookFilter.size > 0 && !bookFilter.has(bm.key)) continue;
     for (const mk of bm.markets ?? []) {
       for (const oc of mk.outcomes ?? []) {
-        const player = oc.description ?? "";
+        const rawPlayer = oc.description ?? "";
+        const normPlayer = normalizePlayer(rawPlayer);
         const line = oc.point;
-        const gkey = `${mk.key}::${player}::${line ?? ""}`;
+        const gkey = `${mk.key}::${normPlayer}::${line ?? ""}`;
         const g =
           groups.get(gkey) ??
-          { prices: [], names: [], marketKey: mk.key, player, line };
+          { prices: [], names: [], marketKey: mk.key, player: rawPlayer, line };
+        // Keep a stable display name (smallest raw spelling seen).
+        if (rawPlayer && (!g.player || rawPlayer < g.player)) g.player = rawPlayer;
         g.prices.push({
           book: bm.key,
           outcome: oc.name,

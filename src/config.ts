@@ -23,6 +23,7 @@ function list(name: string, def: string[] = []): string[] {
 
 export type ExecutorKind = "dry-run" | "link" | "retail-browser";
 export type MarketMode = "featured" | "props";
+export type EngineMode = "arb" | "ev";
 
 export interface Config {
   // Odds feed
@@ -35,6 +36,10 @@ export interface Config {
   marketMode: MarketMode;
   /** Cap events pulled per poll in props mode to control credit spend (0 = all). */
   maxEvents: number;
+  /** "arb" (locked two-book arbitrage) or "ev" (positive expected value, single bet). */
+  engineMode: EngineMode;
+  /** Minimum expected value fraction to act on in EV mode (0.02 = 2%). */
+  minEv: number;
 
   // Engine / risk
   minEdge: number;
@@ -70,6 +75,11 @@ export function loadConfig(): Config {
     throw new Error(`MARKET_MODE must be "featured" or "props", got "${marketMode}"`);
   }
 
+  const engineMode = (process.env.ENGINE_MODE ?? "arb") as EngineMode;
+  if (engineMode !== "arb" && engineMode !== "ev") {
+    throw new Error(`ENGINE_MODE must be "arb" or "ev", got "${engineMode}"`);
+  }
+
   const oddsApiKey = process.env.ODDS_API_KEY ?? "";
 
   return {
@@ -80,6 +90,8 @@ export function loadConfig(): Config {
     books: list("BOOKS"),
     marketMode,
     maxEvents: num("MAX_EVENTS", 0),
+    engineMode,
+    minEv: num("MIN_EV", 0.02),
 
     minEdge: num("MIN_EDGE", 0.01),
     maxUnit: num("MAX_UNIT", 100),

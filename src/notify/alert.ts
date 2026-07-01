@@ -21,6 +21,7 @@ export class Notifier {
   }
 
   formatArb(arb: ArbOpportunity): string {
+    const who = arb.player ? ` — ${arb.player} ${arb.line ?? ""}` : "";
     const legs = arb.legs
       .map(
         (l) =>
@@ -28,8 +29,18 @@ export class Notifier {
           `(dec ${l.decimal.toFixed(2)}) → stake $${l.stake.toFixed(2)}`,
       )
       .join("\n");
+
+    if (arb.kind === "ev") {
+      const fair = arb.fairProb !== undefined ? ` · fair ${(arb.fairProb * 100).toFixed(1)}%` : "";
+      return (
+        `📈 +EV ${(arb.roi * 100).toFixed(2)}%  ${arb.matchup} [${arb.marketKey}]${who}${fair}\n` +
+        `${legs}\n` +
+        `  stake $${arb.totalStake.toFixed(2)} → EXPECTED profit $${arb.profit.toFixed(2)} (not guaranteed)`
+      );
+    }
+
     return (
-      `💰 ARB ${(arb.roi * 100).toFixed(2)}%  ${arb.matchup} [${arb.marketKey}]\n` +
+      `💰 ARB ${(arb.roi * 100).toFixed(2)}%  ${arb.matchup} [${arb.marketKey}]${who}\n` +
       `${legs}\n` +
       `  total $${arb.totalStake.toFixed(2)} → guaranteed $${arb.guaranteedReturn.toFixed(
         2,
