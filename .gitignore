@@ -1,0 +1,20 @@
+node_modules/
+dist/
+*.log
+.env
+.env.local
+
+# Runtime data / secrets
+data/
+*.sqlite
+*.sqlite-journal
+*.db
+
+# Playwright persisted sessions & artifacts
+.playwright/
+playwright-sessions/
+screenshots/
+receipts/
+
+# Kill switch (created at runtime to halt placement)
+STOP
